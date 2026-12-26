@@ -3,6 +3,7 @@
 //   node scripts/import.mjs list following <export.json>      # from scripts/collect-accounts.js
 //   node scripts/import.mjs list followers <export.json>
 //   node scripts/import.mjs onco <classified.jsonl>            # {h, onco, kind, reason} per line
+//   node scripts/import.mjs fields <tags.jsonl>...             # {h, field, kind, onco} per line
 //   node scripts/import.mjs enrich <profiles-dir> <seeds-dir> [review.json]
 //
 // Add --prod to write to the production deployment instead of dev.
@@ -62,6 +63,16 @@ if (cmd === "list") {
   let missing = 0;
   for (const batch of chunks(rows, 300)) missing += run("accounts:setOnco", { rows: batch }).missing;
   console.log(`classified ${rows.length}; ${missing} not in accounts`);
+} else if (cmd === "fields") {
+  // JSONL of {h, field, kind, onco}, from a bio classifier.
+  const rows = rest
+    .flatMap((f) => readFileSync(f, "utf8").split("\n"))
+    .filter(Boolean)
+    .map((l) => JSON.parse(l))
+    .map((r) => ({ h: r.h, field: r.field ?? "other", kind: r.kind ?? "person", onco: Boolean(r.onco) }));
+  let missing = 0;
+  for (const batch of chunks(rows, 400)) missing += run("accounts:setFields", { rows: batch }).missing;
+  console.log(`tagged ${rows.length}; ${missing} not in accounts`);
 } else if (cmd === "enrich") {
   const [dir, seeds, reviewFile] = rest;
   const review = reviewFile ? JSON.parse(readFileSync(reviewFile, "utf8")) : {};
@@ -85,5 +96,5 @@ if (cmd === "list") {
   }
   console.log(counts);
 } else {
-  throw new Error("usage: import.mjs list|onco|enrich … [--prod]");
+  throw new Error("usage: import.mjs list|onco|fields|enrich … [--prod]");
 }

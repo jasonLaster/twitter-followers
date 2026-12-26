@@ -77,6 +77,37 @@ export const setOnco = internalMutation({
   },
 });
 
+/** Field tags from a bio classifier: {h, field, kind, onco} per row. Never clears an onco flag set elsewhere. */
+export const setFields = internalMutation({
+  args: { rows: v.array(v.object({ h: v.string(), field: v.string(), kind: v.string(), onco: v.boolean() })) },
+  handler: async (ctx, { rows }) => {
+    let missing = 0;
+    for (const r of rows) {
+      const doc = await ctx.db
+        .query("accounts")
+        .withIndex("by_handle", (q) => q.eq("handleLc", r.h.toLowerCase()))
+        .unique();
+      if (!doc) {
+        missing++;
+        continue;
+      }
+      await ctx.db.patch(doc._id, { field: r.field, kind: r.kind, ...(r.onco ? { isOnco: true } : {}) });
+    }
+    return { missing };
+  },
+});
+
+/** Clear the oncology flag by hand, e.g. for a bio that is about personal illness. */
+export const clearOnco = internalMutation({
+  args: { handles: v.array(v.string()), field: v.optional(v.string()) },
+  handler: async (ctx, { handles, field }) => {
+    for (const h of handles) {
+      const doc = await ctx.db.query("accounts").withIndex("by_handle", (q) => q.eq("handleLc", h.toLowerCase())).unique();
+      if (doc) await ctx.db.patch(doc._id, { isOnco: false, oncoKind: undefined, oncoReason: undefined, ...(field ? { field } : {}) });
+    }
+  },
+});
+
 export const upsertEnrichment = internalMutation({
   args: { handle: v.string(), model: v.string(), profile: v.any(), review: v.optional(v.any()), enrichedAt: v.string() },
   handler: async (ctx, a) => {
@@ -98,13 +129,15 @@ export const directory = query({
   handler: async (ctx) => {
     const enr = new Map((await ctx.db.query("enrichments").collect()).map((e) => [e.handleLc, e.profile]));
     const accounts = (await ctx.db.query("accounts").collect())
-      .filter((a) => a.iFollow || a.followsMe)
+      .filter((a) => (a.iFollow || a.followsMe) && a.kind !== "spam")
       .map((a) => ({
         handle: a.handle,
         name: a.name,
         bio: a.bio,
         avatar_url: a.avatarUrl,
         is_onco: Boolean(a.isOnco),
+        field: a.field ?? null,
+        kind: a.kind ?? null,
         i_follow: a.iFollow,
         follows_me: a.followsMe,
         pos: Math.min(a.followingPos ?? Infinity, a.followerPos ?? Infinity),

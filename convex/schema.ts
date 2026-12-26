@@ -17,6 +17,10 @@ export default defineSchema({
     /** Last time each list run saw this account (ms). */
     seenFollowingAt: v.optional(v.number()),
     seenFollowerAt: v.optional(v.number()),
+    /** Field from the bio: oncology, biotech, ai, software, climate, politics-media, investing, other. */
+    field: v.optional(v.string()),
+    /** person, org or spam. */
+    kind: v.optional(v.string()),
     isOnco: v.optional(v.boolean()),
     oncoKind: v.optional(v.string()),
     oncoReason: v.optional(v.string()),
