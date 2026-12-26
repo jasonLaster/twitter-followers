@@ -1,36 +1,48 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Jason's followers
 
-## Getting Started
+A directory of the accounts Jason follows on X and the accounts that follow him, with sourced profiles for oncology and biotech experts.
+Next.js 15 (App Router) on Vercel; data in [Convex](https://convex.dev). The page is static and reads the directory from Convex in the browser.
 
-First, run the development server:
+**This repo holds code only.** Account lists, seeds and enriched profiles live in Convex and in local working folders, never in git (`data/` and `.env*` are ignored).
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+## Data (Convex)
+
+| Table | What it holds |
+|---|---|
+| `accounts` | One row per account: handle, name, bio, avatar, `iFollow`, `followsMe`, list positions, oncology flag |
+| `enrichments` | One enriched profile per account (`profile`, in `scripts/enrichment-schema.json`'s shape) plus `review` (hand corrections) |
+| `snapshots` | One row per list refresh, for the "Lists from" stamp |
+
+All writes are internal mutations (`convex/accounts.ts`), run from `scripts/import.mjs` through `npx convex run`. The only public function is the `directory` query.
+
+## Refreshing the lists
+
+1. In a browser signed in to X, open `https://x.com/jasonlaster11/following` (or `/followers`) and run `scripts/collect-accounts.js` in the page.
+2. When `window.__accState.done` is true, download `Object.values(window.__acc)` as JSON.
+3. `node scripts/import.mjs list following <export.json>` (or `list followers …`). Accounts the run didn't see lose that relationship.
+
+## Enriching profiles
+
+Each profile is written by a fast model from a seed file (the X profile from `api.fxtwitter.com` plus the person's real top posts) and a brief. The rules that matter:
+
+- Every role, affiliation and topic cites a URL the model opened. Facts whose only source is X are shown at Medium at most (`lib/view.ts`).
+- Notable posts must come from the seed list or be fetched from fxtwitter, never reconstructed.
+- No personal-life details and no guessed conflicts of interest.
+- A second model from a different provider cross-checks current roles; disagreements are checked by hand and recorded in a review file.
+
+```sh
+node scripts/import.mjs onco <classified.jsonl>
+node scripts/import.mjs enrich <profiles-dir> <seeds-dir> [review.json]
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Add `--prod` to any import to write to the production deployment.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Develop
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+```sh
+pnpm install
+npx convex dev          # creates .env.local with NEXT_PUBLIC_CONVEX_URL
+pnpm dev
+```
 
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Deploy: `npx convex deploy` for functions, then Vercel with `NEXT_PUBLIC_CONVEX_URL` set to the production deployment's URL.
