@@ -1,0 +1,31 @@
+{
+  "handle": "string, without @",
+  "display_name": "string",
+  "one_line_bio": "<= 30 words. Only claims that also appear below with sources.",
+  "current_roles": [
+    {"title": "string", "organization": "string", "since": "YYYY or null",
+     "confidence": "high | medium | low", "sources": ["url you actually opened"]}
+  ],
+  "past_roles": [
+    {"title": "string", "organization": "string", "years": "string or null",
+     "confidence": "high | medium | low", "sources": ["url"]}
+  ],
+  "affiliations": [
+    {"name": "string (society, journal board, company, advisory board, cooperative group)",
+     "kind": "society | editorial | company | advisory | academic | advocacy | other",
+     "role": "string or null", "confidence": "high | medium | low", "sources": ["url"]}
+  ],
+  "topics": [
+    {"topic": "short label, e.g. 'HER2-low breast cancer', 'ADCs', 'phase 1 trials'",
+     "evidence": ["tweet URL from the seed list, or other source URL"], "confidence": "high | medium | low"}
+  ],
+  "notable_tweets": [
+    {"url": "https://x.com/<handle>/status/<id> — MUST be from the seed list or fetched by you from api.fxtwitter.com",
+     "date": "YYYY-MM-DD", "likes": "number or null", "summary": "<= 25 words, faithful to the text",
+     "why_notable": "<= 20 words"}
+  ],
+  "unknowns": ["things you looked for and could not confirm"],
+  "sources": [{"url": "string", "title": "string", "kind": "institution | pubmed | society | news | x_profile | x_post | personal_site | other"}],
+  "run_meta": {"model": "string", "started_at": "ISO time", "finished_at": "ISO time",
+               "pages_opened": "number", "notes": "string"}
+}
