@@ -7,6 +7,9 @@ export interface Account {
   bio: string;
   avatar_url: string;
   is_onco: boolean;
+  /** oncology, biotech, ai, software, climate, politics-media, investing, other. */
+  field: string | null;
+  kind: string | null;
   i_follow: boolean;
   follows_me: boolean;
   enrichment: Enrichment | null;

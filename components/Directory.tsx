@@ -166,6 +166,17 @@ const relOk = (a: Account, r: Rel) =>
   (r === "Follow me" && a.follows_me) ||
   (r === "Mutual" && a.i_follow && a.follows_me);
 
+const FIELDS: [string, string][] = [
+  ["oncology", "Oncology"],
+  ["biotech", "Biotech & medicine"],
+  ["ai", "AI"],
+  ["software", "Software"],
+  ["climate", "Climate"],
+  ["politics-media", "Politics & media"],
+  ["investing", "Investing"],
+  ["other", "Other"],
+];
+
 export default function Directory({
   accounts,
   snapshot,
@@ -176,6 +187,7 @@ export default function Directory({
   const views = useMemo(() => accounts.map(toView), [accounts]);
   const byId = useMemo(() => new Map(accounts.map((a) => [a.handle.toLowerCase(), a])), [accounts]);
   const [rel, setRel] = useState<Rel>("Everyone");
+  const [field, setField] = useState<string>("all");
   const oncoCount = useMemo(() => accounts.filter((a) => a.is_onco).length, [accounts]);
   const enrichedCount = useMemo(() => views.filter((v) => v.roles.length > 0).length, [views]);
   const [query, setQuery] = useState("");
@@ -201,13 +213,14 @@ export default function Directory({
     return views.filter((v) => {
       const a = byId.get(v.id);
       if (a && !relOk(a, rel)) return false;
+      if (field !== "all" && (a?.field ?? "other") !== field) return false;
       if (topic === "Enriched" && v.roles.length === 0) return false;
       if (topic === "Oncology" && !a?.is_onco) return false;
       if (!["All", "Enriched", "Oncology"].includes(topic) && !v.tags.includes(topic)) return false;
       if (verifiedOnly && v.confidence !== "high") return false;
       return terms.every((t) => v.search.includes(t));
     });
-  }, [views, byId, rel, query, topic, verifiedOnly]);
+  }, [views, byId, rel, field, query, topic, verifiedOnly]);
 
   const counts = useMemo(() => Object.fromEntries(TOPIC_FILTERS.map(([n]) => [n, views.filter((v) => v.tags.includes(n)).length])), [views]);
   const selected = views.find((v) => v.id === selectedId) ?? filtered[0];
@@ -236,6 +249,11 @@ export default function Directory({
     () => Object.fromEntries(RELS.map((r) => [r, accounts.filter((a) => relOk(a, r)).length])),
     [accounts],
   );
+  const fieldCounts = useMemo(() => {
+    const c: Record<string, number> = {};
+    for (const a of accounts) if (relOk(a, rel)) c[a.field ?? "other"] = (c[a.field ?? "other"] ?? 0) + 1;
+    return c;
+  }, [accounts, rel]);
   const pills = [["All", views.length], ["Oncology", oncoCount], ["Enriched", enrichedCount], ...TOPIC_FILTERS.map(([n]) => [n, counts[n]])] as [string, number][];
 
   return (
@@ -274,6 +292,18 @@ export default function Directory({
               </button>
             ))}
           </div>
+          {accounts.some((a) => a.field) && (
+            <div className="filter-row" role="group" aria-label="Filter by field">
+              <button type="button" className={`pill${field === "all" ? " is-active" : ""}`} aria-pressed={field === "all"} onClick={() => setField("all")}>
+                All fields
+              </button>
+              {FIELDS.map(([id, label]) => (
+                <button key={id} type="button" className={`pill${field === id ? " is-active" : ""}`} aria-pressed={field === id} onClick={() => setField(id)}>
+                  {label} <span className="pill-count">{(fieldCounts[id] ?? 0).toLocaleString("en-US")}</span>
+                </button>
+              ))}
+            </div>
+          )}
           <div className="filter-row" role="group" aria-label="Filter by topic">
             {pills.map(([n, c]) => (
               <button key={n} type="button" className={`pill${topic === n ? " is-active" : ""}`} aria-pressed={topic === n} onClick={() => setTopic(n)}>
