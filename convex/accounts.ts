@@ -1,5 +1,5 @@
 import { v } from "convex/values";
-import { internalMutation, query } from "./_generated/server";
+import { internalMutation, internalQuery, query } from "./_generated/server";
 
 const listArg = v.union(v.literal("following"), v.literal("followers"));
 
@@ -108,26 +108,76 @@ export const clearOnco = internalMutation({
   },
 });
 
-export const upsertEnrichment = internalMutation({
-  args: { handle: v.string(), model: v.string(), profile: v.any(), review: v.optional(v.any()), enrichedAt: v.string() },
-  handler: async (ctx, a) => {
-    const handleLc = a.handle.toLowerCase();
-    const acct = await ctx.db.query("accounts").withIndex("by_handle", (q) => q.eq("handleLc", handleLc)).unique();
-    if (!acct) return "no-account";
-    if (!acct.isOnco) await ctx.db.patch(acct._id, { isOnco: true });
-    const doc = await ctx.db.query("enrichments").withIndex("by_handle", (q) => q.eq("handleLc", handleLc)).unique();
-    const row = { handleLc, model: a.model, profile: a.profile, review: a.review, enrichedAt: a.enrichedAt };
-    if (doc) await ctx.db.replace(doc._id, row);
-    else await ctx.db.insert("enrichments", row);
-    return "ok";
+const enrichmentRow = v.object({
+  handle: v.string(),
+  model: v.string(),
+  profile: v.any(),
+  card: v.any(),
+  review: v.optional(v.any()),
+  enrichedAt: v.string(),
+});
+
+/** Store enriched profiles and the list-view card on each account. Returns a status per handle. */
+export const upsertEnrichments = internalMutation({
+  args: { rows: v.array(enrichmentRow) },
+  handler: async (ctx, { rows }) => {
+    const out: Record<string, string> = {};
+    for (const a of rows) {
+      const handleLc = a.handle.toLowerCase();
+      const acct = await ctx.db.query("accounts").withIndex("by_handle", (q) => q.eq("handleLc", handleLc)).unique();
+      if (!acct) {
+        out[a.handle] = "no-account";
+        continue;
+      }
+      await ctx.db.patch(acct._id, { card: a.card });
+      const doc = await ctx.db.query("enrichments").withIndex("by_handle", (q) => q.eq("handleLc", handleLc)).unique();
+      const row = { handleLc, model: a.model, profile: a.profile, review: a.review, enrichedAt: a.enrichedAt };
+      if (doc) await ctx.db.replace(doc._id, row);
+      else await ctx.db.insert("enrichments", row);
+      out[a.handle] = "ok";
+    }
+    return out;
   },
 });
 
-/** Everything the directory page shows: every current account, with its enrichment. */
+/** For backfilling cards from stored profiles (scripts/import.mjs cards). */
+export const enrichmentHandles = internalQuery({
+  args: { cursor: v.union(v.string(), v.null()) },
+  handler: async (ctx, { cursor }) => {
+    const page = await ctx.db.query("enrichments").paginate({ cursor, numItems: 100 });
+    return { rows: page.page.map((e) => ({ handle: e.handleLc, profile: e.profile })), cursor: page.isDone ? null : page.continueCursor };
+  },
+});
+
+export const setCards = internalMutation({
+  args: { rows: v.array(v.object({ handle: v.string(), card: v.any() })) },
+  handler: async (ctx, { rows }) => {
+    let missing = 0;
+    for (const r of rows) {
+      const acct = await ctx.db.query("accounts").withIndex("by_handle", (q) => q.eq("handleLc", r.handle.toLowerCase())).unique();
+      if (acct) await ctx.db.patch(acct._id, { card: r.card });
+      else missing++;
+    }
+    return { missing };
+  },
+});
+
+/** One account's full enriched profile, loaded when someone opens it. */
+export const profile = query({
+  args: { handle: v.string() },
+  handler: async (ctx, { handle }) => {
+    const doc = await ctx.db
+      .query("enrichments")
+      .withIndex("by_handle", (q) => q.eq("handleLc", handle.toLowerCase()))
+      .unique();
+    return doc?.profile ?? null;
+  },
+});
+
+/** Every current account with its enrichment card. Full profiles come from `profile`. */
 export const directory = query({
   args: {},
   handler: async (ctx) => {
-    const enr = new Map((await ctx.db.query("enrichments").collect()).map((e) => [e.handleLc, e.profile]));
     const accounts = (await ctx.db.query("accounts").collect())
       .filter((a) => (a.iFollow || a.followsMe) && a.kind !== "spam")
       .map((a) => ({
@@ -141,12 +191,12 @@ export const directory = query({
         i_follow: a.iFollow,
         follows_me: a.followsMe,
         pos: Math.min(a.followingPos ?? Infinity, a.followerPos ?? Infinity),
-        enrichment: enr.get(a.handleLc) ?? null,
+        card: a.card ?? null,
       }));
     accounts.sort(
       (x, y) =>
-        Number(!x.enrichment) - Number(!y.enrichment) ||
-        (y.enrichment?.followers ?? 0) - (x.enrichment?.followers ?? 0) ||
+        Number(!x.card) - Number(!y.card) ||
+        (y.card?.followers ?? 0) - (x.card?.followers ?? 0) ||
         x.pos - y.pos,
     );
     const snaps: Record<string, { count: number; fetchedAt: number } | null> = {};

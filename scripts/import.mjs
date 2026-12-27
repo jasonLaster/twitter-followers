@@ -5,6 +5,7 @@
 //   node scripts/import.mjs onco <classified.jsonl>            # {h, onco, kind, reason} per line
 //   node scripts/import.mjs fields <tags.jsonl>...             # {h, field, kind, onco} per line
 //   node scripts/import.mjs enrich <profiles-dir> <seeds-dir> [review.json]
+//   node scripts/import.mjs cards                               # rebuild list cards from stored profiles
 //
 // Add --prod to write to the production deployment instead of dev.
 import { execFileSync } from "node:child_process";
@@ -35,6 +36,32 @@ function applyReview(p, r) {
     for (const [i, patch] of Object.entries(r[`patch_${key}`] ?? {})) if (p[key]?.[i]) Object.assign(p[key][i], patch);
   }
   return p;
+}
+
+/** Facts whose only source is X itself are self-reported: never shown above Medium (same rule as lib/view.ts). */
+const X_ONLY = /\/\/(x|twitter)\.com\/|fxtwitter/;
+const capConf = (conf, sources = []) => {
+  const urls = sources.filter((u) => typeof u === "string" && u.startsWith("http"));
+  return conf === "high" && (urls.length === 0 || urls.every((u) => X_ONLY.test(u))) ? "medium" : conf;
+};
+
+/** The small summary the directory list needs; the full profile loads only when someone opens it. */
+function toCard(p) {
+  const cur = p.current_roles?.[0];
+  const past = p.past_roles?.[0];
+  const role = cur
+    ? { text: `${cur.title} — ${cur.organization}`, conf: capConf(cur.confidence, cur.sources) }
+    : past
+      ? { text: `Former ${past.title} — ${past.organization}`, conf: capConf(past.confidence, past.sources) }
+      : null;
+  return {
+    role: role?.text ?? null,
+    conf: role?.conf ?? null,
+    line: p.one_line_bio ?? "",
+    topics: (p.topics ?? []).map((t) => t.topic).slice(0, 6),
+    affs: (p.affiliations ?? []).map((a) => a.name).slice(0, 4),
+    followers: p.followers ?? null,
+  };
 }
 
 const [cmd, ...rest] = args;
@@ -76,7 +103,7 @@ if (cmd === "list") {
 } else if (cmd === "enrich") {
   const [dir, seeds, reviewFile] = rest;
   const review = reviewFile ? JSON.parse(readFileSync(reviewFile, "utf8")) : {};
-  const counts = {};
+  const rows = [];
   for (const f of readdirSync(dir).filter((f) => f.endsWith(".json"))) {
     const handle = f.replace(/\.json$/, "");
     const profile = JSON.parse(readFileSync(join(dir, f), "utf8"));
@@ -84,17 +111,35 @@ if (cmd === "list") {
     if (existsSync(seedPath)) profile.followers = JSON.parse(readFileSync(seedPath, "utf8")).x_profile?.followers ?? undefined;
     const r = review[handle] ?? review[handle.toLowerCase()];
     applyReview(profile, r);
-    const res = run("accounts:upsertEnrichment", {
+    rows.push({
       handle,
       model: profile.run_meta?.model ?? "unknown",
       profile,
+      card: toCard(profile),
       ...(r ? { review: r } : {}),
       enrichedAt: profile.run_meta?.finished_at ?? new Date().toISOString(),
     });
-    counts[res] = (counts[res] ?? 0) + 1;
-    if (res !== "ok") console.warn(`skip ${handle}: ${res}`);
+  }
+  const counts = {};
+  for (const [i, batch] of chunks(rows, 40).entries()) {
+    for (const [h, res] of Object.entries(run("accounts:upsertEnrichments", { rows: batch }))) {
+      counts[res] = (counts[res] ?? 0) + 1;
+      if (res !== "ok") console.warn(`skip ${h}: ${res}`);
+    }
+    if (i % 10 === 9) console.log(`${Math.min((i + 1) * 40, rows.length)}/${rows.length}`);
   }
   console.log(counts);
+} else if (cmd === "cards") {
+  // Recompute every account's list card from the stored profiles.
+  let cursor = null;
+  let n = 0;
+  do {
+    const page = run("accounts:enrichmentHandles", { cursor });
+    run("accounts:setCards", { rows: page.rows.map((r) => ({ handle: r.handle, card: toCard(r.profile) })) });
+    n += page.rows.length;
+    cursor = page.cursor;
+  } while (cursor);
+  console.log(`cards ${n}`);
 } else {
   throw new Error("usage: import.mjs list|onco|fields|enrich … [--prod]");
 }

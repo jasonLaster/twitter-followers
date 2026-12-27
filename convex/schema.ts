@@ -24,6 +24,8 @@ export default defineSchema({
     isOnco: v.optional(v.boolean()),
     oncoKind: v.optional(v.string()),
     oncoReason: v.optional(v.string()),
+    /** Small summary of the enrichment, for the list view (scripts/import.mjs toCard). */
+    card: v.optional(v.any()),
   }).index("by_handle", ["handleLc"]),
 
   /** An enriched profile (scripts/enrichment-schema.json), after hand review. */

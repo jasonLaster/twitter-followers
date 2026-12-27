@@ -14,6 +14,8 @@ export interface AccountView {
   name: string;
   avatarUrl: string;
   bio: string;
+  /** one_line_bio from the enrichment, when loaded. */
+  summary?: string;
   roleShort: string;
   confidence: Confidence | null;
   followers: string;
@@ -70,8 +72,34 @@ function compact(n?: number): string {
   return n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n);
 }
 
+/** List view from the card alone; the dossier upgrades it with toView once the profile loads. */
+export function cardView(a: Account): AccountView {
+  const c = a.card;
+  const topics = c?.topics ?? [];
+  const roleShort = c?.role ?? a.bio;
+  const hay = [...topics, a.bio, c?.role ?? ""].join(" ");
+  return {
+    id: a.handle.toLowerCase(),
+    handle: a.handle,
+    name: a.name,
+    avatarUrl: a.avatar_url,
+    bio: a.bio,
+    roleShort,
+    confidence: c?.conf ?? null,
+    followers: compact(c?.followers ?? undefined),
+    tags: a.is_onco || c ? TOPIC_FILTERS.filter(([, rx]) => rx.test(hay)).map(([n]) => n) : [],
+    topics,
+    roles: [],
+    affiliations: [],
+    posts: [],
+    unknowns: [],
+    provenance: c ? "Loading profile…" : "Not enriched yet",
+    search: [a.name, a.handle, a.bio, roleShort, c?.line ?? "", ...topics, ...(c?.affs ?? [])].join(" ").toLowerCase(),
+  };
+}
+
 export function toView(a: Account): AccountView {
-  const e: Enrichment | null = a.enrichment;
+  const e: Enrichment | null = a.enrichment ?? null;
   const roles = e
     ? e.current_roles.map((r) => fact(`${r.title} — ${r.organization}`, r.confidence, r.sources, r.note))
     : [];
@@ -92,6 +120,7 @@ export function toView(a: Account): AccountView {
     name: a.name,
     avatarUrl: a.avatar_url,
     bio: a.bio,
+    summary: e?.one_line_bio,
     roleShort,
     confidence: roles[0]?.confidence ?? null,
     followers: compact(e?.followers),

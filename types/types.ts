@@ -12,7 +12,19 @@ export interface Account {
   kind: string | null;
   i_follow: boolean;
   follows_me: boolean;
-  enrichment: Enrichment | null;
+  /** Summary of the enrichment for the list; null if not enriched. */
+  card: Card | null;
+  /** Full profile, loaded when the account is opened. */
+  enrichment?: Enrichment | null;
+}
+
+export interface Card {
+  role: string | null;
+  conf: Confidence | null;
+  line: string;
+  topics: string[];
+  affs: string[];
+  followers: number | null;
 }
 
 /** Enriched profile, in the pilot's schema (see scripts/enrichment-schema.json). */
