@@ -4,7 +4,10 @@ import { useEffect, useMemo, useState } from "react";
 import { FixedSizeList, ListChildComponentProps } from "react-window";
 import AutoSizer from "react-virtualized-auto-sizer";
 import type { Account, Confidence } from "@/types/types";
-import { TOPIC_FILTERS, toView, type AccountView, type Fact } from "@/lib/view";
+import { useQuery } from "convex/react";
+import { api } from "@/convex/_generated/api";
+import type { Enrichment } from "@/types/types";
+import { TOPIC_FILTERS, cardView, toView, type AccountView, type Fact } from "@/lib/view";
 
 const CONF_LABEL: Record<Confidence, string> = { high: "High", medium: "Medium", low: "Unverified" };
 
@@ -74,8 +77,15 @@ function FactRow({ f, showUnverified }: { f: Fact; showUnverified: boolean }) {
   );
 }
 
-function Dossier({ v, showUnverified }: { v: AccountView; showUnverified: boolean }) {
-  const enriched = v.roles.length > 0;
+/** Loads the full profile for the open account, then renders it. */
+function DossierLoader({ a, showUnverified }: { a: Account; showUnverified: boolean }) {
+  const profile = useQuery(api.accounts.profile, a.card ? { handle: a.handle } : "skip") as Enrichment | null | undefined;
+  const v = useMemo(() => (profile ? toView({ ...a, enrichment: profile }) : cardView(a)), [a, profile]);
+  return <Dossier v={v} showUnverified={showUnverified} loading={Boolean(a.card) && profile === undefined} />;
+}
+
+function Dossier({ v, showUnverified, loading }: { v: AccountView; showUnverified: boolean; loading: boolean }) {
+  const enriched = v.roles.length > 0 || v.topics.length > 0;
   return (
     <>
       <div className="dossier-head">
@@ -94,21 +104,31 @@ function Dossier({ v, showUnverified }: { v: AccountView; showUnverified: boolea
         </div>
       </div>
 
-      {!enriched && (
+      {loading && <p className="fact-note" style={{ padding: "16px 0" }}>Loading profile…</p>}
+      {!enriched && !loading && (
         <section className="dossier-section">
           <div className="section-head"><h2 className="section-title">Bio</h2></div>
           <p className="fact-text">{v.bio || "No bio."}</p>
           <p className="fact-note" style={{ marginTop: 12 }}>
-            This account hasn&apos;t been enriched. Enrichment covers oncology and biotech accounts first.
+            This account hasn&apos;t been enriched yet.
           </p>
         </section>
       )}
 
-      {enriched && (
+      {enriched && !loading && (
         <>
+          {v.summary && (
+            <section className="dossier-section">
+              <p className="fact-text">{v.summary}</p>
+            </section>
+          )}
           <section className="dossier-section">
             <div className="section-head"><h2 className="section-title">Current role &amp; employer</h2></div>
-            <div className="fact-list">{v.roles.map((f, i) => <FactRow key={i} f={f} showUnverified={showUnverified} />)}</div>
+            {v.roles.length > 0 ? (
+              <div className="fact-list">{v.roles.map((f, i) => <FactRow key={i} f={f} showUnverified={showUnverified} />)}</div>
+            ) : (
+              <p className="fact-note">No current role confirmed.</p>
+            )}
           </section>
           {v.affiliations.length > 0 && (
             <section className="dossier-section">
@@ -184,17 +204,17 @@ export default function Directory({
   accounts: Account[];
   snapshot: { following: string; followers: string };
 }) {
-  const views = useMemo(() => accounts.map(toView), [accounts]);
+  const views = useMemo(() => accounts.map(cardView), [accounts]);
   const byId = useMemo(() => new Map(accounts.map((a) => [a.handle.toLowerCase(), a])), [accounts]);
   const [rel, setRel] = useState<Rel>("Everyone");
   const [field, setField] = useState<string>("all");
   const oncoCount = useMemo(() => accounts.filter((a) => a.is_onco).length, [accounts]);
-  const enrichedCount = useMemo(() => views.filter((v) => v.roles.length > 0).length, [views]);
+  const enrichedCount = useMemo(() => accounts.filter((a) => a.card).length, [accounts]);
   const [query, setQuery] = useState("");
   const [topic, setTopic] = useState<string>("All");
   const [verifiedOnly, setVerifiedOnly] = useState(false);
   const [showUnverified, setShowUnverified] = useState(true);
-  const [selectedId, setSelectedId] = useState<string>(() => views.find((v) => v.roles.length > 0)?.id ?? views[0]?.id ?? "");
+  const [selectedId, setSelectedId] = useState<string>(() => accounts.find((a) => a.card)?.handle.toLowerCase() ?? views[0]?.id ?? "");
   const [theme, setTheme] = useState<"light" | "dark">("light");
 
   useEffect(() => {
@@ -214,7 +234,7 @@ export default function Directory({
       const a = byId.get(v.id);
       if (a && !relOk(a, rel)) return false;
       if (field !== "all" && (a?.field ?? "other") !== field) return false;
-      if (topic === "Enriched" && v.roles.length === 0) return false;
+      if (topic === "Enriched" && !a?.card) return false;
       if (topic === "Oncology" && !a?.is_onco) return false;
       if (!["All", "Enriched", "Oncology"].includes(topic) && !v.tags.includes(topic)) return false;
       if (verifiedOnly && v.confidence !== "high") return false;
@@ -335,7 +355,7 @@ export default function Directory({
             </div>
           </section>
           <aside className="dossier-pane" aria-label="Profile">
-            {selected ? <Dossier v={selected} showUnverified={showUnverified} /> : <div className="empty-state">Pick an account.</div>}
+            {selected && byId.get(selected.id) ? <DossierLoader key={selected.id} a={byId.get(selected.id)!} showUnverified={showUnverified} /> : <div className="empty-state">Pick an account.</div>}
           </aside>
         </div>
       </main>
