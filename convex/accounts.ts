@@ -1,5 +1,6 @@
 import { v } from "convex/values";
 import { internalMutation, internalQuery, query } from "./_generated/server";
+import { requireOwner } from "./owner";
 
 const listArg = v.union(v.literal("following"), v.literal("followers"));
 
@@ -166,6 +167,7 @@ export const setCards = internalMutation({
 export const profile = query({
   args: { handle: v.string() },
   handler: async (ctx, { handle }) => {
+    await requireOwner(ctx);
     const doc = await ctx.db
       .query("enrichments")
       .withIndex("by_handle", (q) => q.eq("handleLc", handle.toLowerCase()))
@@ -178,6 +180,7 @@ export const profile = query({
 export const directory = query({
   args: {},
   handler: async (ctx) => {
+    await requireOwner(ctx);
     const accounts = (await ctx.db.query("accounts").collect())
       .filter((a) => (a.iFollow || a.followsMe) && a.kind !== "spam")
       .map((a) => ({

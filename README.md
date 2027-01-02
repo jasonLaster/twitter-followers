@@ -1,7 +1,7 @@
 # Jason's followers
 
 A directory of the accounts Jason follows on X and the accounts that follow him, with sourced profiles for oncology and biotech experts.
-Next.js 15 (App Router) on Vercel; data in [Convex](https://convex.dev). The page is static and reads the directory from Convex in the browser.
+Next.js 15 (App Router) on Vercel; data in [Convex](https://convex.dev). The browser reads the directory from Convex after sign-in.
 
 **This repo holds code only.** Account lists, seeds and enriched profiles live in Convex and in local working folders, never in git (`data/` and `.env*` are ignored).
 
@@ -13,7 +13,11 @@ Next.js 15 (App Router) on Vercel; data in [Convex](https://convex.dev). The pag
 | `enrichments` | One enriched profile per account (`profile`, in `scripts/enrichment-schema.json`'s shape) plus `review` (hand corrections) |
 | `snapshots` | One row per list refresh, for the "Lists from" stamp |
 
-All writes are internal mutations (`convex/accounts.ts`), run from `scripts/import.mjs` through `npx convex run`. The only public function is the `directory` query.
+All writes are internal mutations (`convex/accounts.ts`), run from `scripts/import.mjs` through `npx convex run`. The public functions are the `directory` and `profile` queries. Both call `requireOwner` (`convex/owner.ts`), because anyone with the deployment URL can call them.
+
+## Sign-in
+
+The site is private. `middleware.ts` guards the page and Convex checks the same Clerk sign-in. Set `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY`, `NEXT_PUBLIC_CLERK_SIGN_IN_URL` and `PRIVATE_APPS_ALLOWED_EMAILS` in Vercel. Set `CLERK_JWT_ISSUER_DOMAIN` and `PRIVATE_APPS_ALLOWED_EMAILS` in Convex. The Clerk instance needs a JWT template named `convex` with the claims `aud: "convex"`, `email` and `email_verified`.
 
 ## Refreshing the lists
 
